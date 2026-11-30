@@ -1,6 +1,7 @@
 package sqlancer.yugabyte.ysql.gen;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import sqlancer.IgnoreMeException;
 import sqlancer.Randomly;
@@ -65,9 +66,47 @@ public final class YSQLDdlTransactionGenerator {
             errors.addRegexString("column \"[^\"]+\" of relation \"[^\"]+\" does not exist");
             errors.addRegexString("relation \"[^\"]+\" does not exist");
         }
+        if (Randomly.getBoolean()) {
+            appendRolledBackRename(globalState, tables, sb, errors);
+        }
         // Occasionally roll back to exercise DDL-transaction atomicity (the block must leave no schema change behind).
         sb.append(Randomly.getBooleanWithRatherLowProbability() ? "ROLLBACK;" : "COMMIT;");
         return new SQLQueryAdapter(sb.toString(), errors, true);
+    }
+
+    // A rename or SET SCHEMA rolled back to a savepoint changes the DocDB schema version; the write after it must not
+    // use the cached version (yugabyte-db #39406).
+    private static void appendRolledBackRename(YSQLGlobalState globalState, List<YSQLTable> tables, StringBuilder sb,
+            ExpectedErrors errors) {
+        List<YSQLTable> insertable = tables.stream().filter(YSQLTable::isInsertable).collect(Collectors.toList());
+        if (insertable.isEmpty()) {
+            return;
+        }
+        YSQLTable table = Randomly.fromList(insertable);
+        sb.append("SAVEPOINT ddl_sp;\n");
+        switch (Randomly.fromOptions(0, 1, 2)) {
+        case 0:
+            sb.append("ALTER TABLE ").append(table.getName()).append(" RENAME COLUMN ")
+                    .append(table.getRandomColumn().getName()).append(" TO c_sp;\n");
+            break;
+        case 1:
+            sb.append("ALTER TABLE ").append(table.getName()).append(" RENAME TO t_sp;\n");
+            break;
+        default:
+            sb.append("CREATE SCHEMA IF NOT EXISTS s_sp;\nALTER TABLE ").append(table.getName())
+                    .append(" SET SCHEMA s_sp;\n");
+            break;
+        }
+        sb.append("ROLLBACK TO SAVEPOINT ddl_sp;\n");
+        SQLQueryAdapter insert = YSQLInsertGenerator.insert(globalState, table);
+        sb.append(insert.getUnterminatedQueryString()).append(";\n");
+        errors.add(insert.getExpectedErrors());
+        errors.add("already exists");
+        errors.add("cannot move objects into or out of temporary schemas");
+        errors.add("cannot rename inherited column");
+        errors.add("cannot rename system column");
+        errors.addRegexString("column \"[^\"]+\" of relation \"[^\"]+\" does not exist");
+        errors.addRegexString("relation \"[^\"]+\" does not exist");
     }
 
     private static SQLQueryAdapter randomDdl(YSQLGlobalState globalState, List<YSQLTable> tables) {

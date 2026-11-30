@@ -22,7 +22,10 @@ public final class YSQLInsertGenerator {
     }
 
     public static SQLQueryAdapter insert(YSQLGlobalState globalState) {
-        YSQLTable table = globalState.getSchema().getRandomTable(YSQLTable::isInsertable);
+        return insert(globalState, globalState.getSchema().getRandomTable(YSQLTable::isInsertable));
+    }
+
+    public static SQLQueryAdapter insert(YSQLGlobalState globalState, YSQLTable table) {
         ExpectedErrors errors = new ExpectedErrors();
         YSQLErrors.addCommonExpressionErrors(errors);
         YSQLErrors.addCommonInsertUpdateErrors(errors);
