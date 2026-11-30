@@ -93,12 +93,6 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/26227
     public static boolean bugAlterTableOnlyDropConstraintAssert = true;
 
-    // YSQL debug builds: an UPDATE that moves a primary key built on a stored generated column fails
-    // Assert(skip_entities_initially_empty) in ybOptimizeModifyTable.c and crashes the backend. While this holds, the
-    // hash-bucket table (generated column first in the primary key) is not created on servers with debug_assertions.
-    // https://github.com/yugabyte/yugabyte-db/issues/33617
-    public static boolean bugGeneratedPrimaryKeyUpdateAssert = true;
-
     // YSQL: yb_index_check() is marked PARALLEL SAFE, but in a parallel worker (for example with
     // force_parallel_mode = on, which the generators can set) it fails with "cannot update SecondarySnapshot during a
     // parallel operation". While this holds, YSQLIndexCheckGenerator expects that error.

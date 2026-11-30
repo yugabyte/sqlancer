@@ -150,6 +150,8 @@ public final class YSQLSetGenerator {
         // In-place index update optimization - exercised together with unique indexes on nullable columns and
         // primary-key updates, the shape that produced a unique-index consistency bug (yugabyte-db #32220).
         YB_ENABLE_INPLACE_INDEX_UPDATE("yb_enable_inplace_index_update", (r) -> Randomly.fromOptions("on", "off")),
+        // 0 turns the runtime update optimization off, so the planner's index skip list is used as is (#33617).
+        YB_UPDATE_NUM_COLS_TO_COMPARE("yb_update_num_cols_to_compare", (r) -> Randomly.fromOptions(0, 1, 50)),
         // Parallel scan toggles - parallelism is plan-only and must not change results.
         YB_ENABLE_PARALLEL_SCAN_RANGE("yb_enable_parallel_scan_range_sharded",
                 (r) -> Randomly.fromOptions("on", "off")),
