@@ -124,9 +124,15 @@ public class YSQLTableGenerator {
         ExpectedErrors errors = new ExpectedErrors();
         YSQLErrors.addCommonTableErrors(errors);
         YSQLErrors.addTransactionErrors(errors);
-        return new SQLQueryAdapter("CREATE TABLE " + tableName
-                + " (c0 int, c1 int, c2 int, c3 int, c4 int GENERATED ALWAYS AS (yb_hash_code(c0) % " + buckets
-                + ") STORED, PRIMARY KEY (c4 ASC, c1 ASC, c2 ASC))", errors, true);
+        errors.add("cannot colocate hash partitioned index");
+        return new SQLQueryAdapter(
+                "CREATE TABLE " + tableName
+                        + " (c0 int, c1 int, c2 int, c3 int, c4 int GENERATED ALWAYS AS (yb_hash_code(c0) % " + buckets
+                        + ") STORED, PRIMARY KEY (c4 ASC, c1 ASC, c2 ASC))"
+                        + (Randomly.getBoolean() ? "; CREATE INDEX NONCONCURRENTLY "
+                                + YSQLMergeScanQueryGenerator.includeIndexName(tableName) + " ON " + tableName
+                                + " (c0 HASH, c1 ASC) INCLUDE (c3)" : ""),
+                errors, true);
     }
 
     private void createStandard() throws AssertionError {

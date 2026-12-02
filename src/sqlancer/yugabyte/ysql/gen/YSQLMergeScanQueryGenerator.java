@@ -26,9 +26,32 @@ public final class YSQLMergeScanQueryGenerator {
                         .anyMatch(c -> c.getGenerationExpression().contains("yb_hash_code("));
     }
 
+    public static String includeIndexName(String tableName) {
+        return tableName + "_hc_idx";
+    }
+
     public static String generate(YSQLTable table) {
+        if (table.getColumns().size() >= 4 && Randomly.getBooleanWithRatherLowProbability()) {
+            return generateIncludeEquivalence(table, Randomly.getNotCachedInteger(-5, 5),
+                    Randomly.getNotCachedInteger(-5, 5));
+        }
         return generate(table, Randomly.fromOptions(Wrapper.values()), Randomly.getBoolean(), Randomly.getBoolean(),
                 Randomly.getNotCachedInteger(1, 20), Randomly.getNotCachedInteger(0, 5));
+    }
+
+    // yb_hash_code(c0) = c3 puts the INCLUDE column c3 of the index from generateHashBucketTable into the equivalence
+    // class of the yb_hash_code(c0) sort key; merge scan must not pick it as a sort column (yugabyte-db #39188).
+    public static String generateIncludeEquivalence(YSQLTable table, long first, long second) {
+        if (!isCandidate(table) || table.getColumns().size() < 4) {
+            throw new IgnoreMeException();
+        }
+        String t = table.getName();
+        String h = table.getColumns().get(0).getName();
+        String r = table.getColumns().get(1).getName();
+        String c = table.getColumns().get(3).getName();
+        return "SELECT /*+IndexOnlyScan(" + t + " " + includeIndexName(t) + ")*/ " + h + ", " + r + ", " + c + " FROM "
+                + t + " WHERE " + h + " IN (" + first + ", " + second + ") AND yb_hash_code(" + h + ") = " + c
+                + " ORDER BY yb_hash_code(" + h + "), " + r;
     }
 
     public static String generate(YSQLTable table, Wrapper wrapper, boolean wide, boolean descending, long limit,

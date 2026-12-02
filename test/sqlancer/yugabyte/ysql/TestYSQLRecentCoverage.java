@@ -25,6 +25,8 @@ import sqlancer.yugabyte.ysql.ast.YSQLRowComparison;
 import sqlancer.yugabyte.ysql.ast.YSQLRowComparison.RowComparisonOperator;
 import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMaterializedViewIndexGenerator;
+import sqlancer.yugabyte.ysql.gen.YSQLMergeScanQueryGenerator;
+import sqlancer.yugabyte.ysql.gen.YSQLTableGenerator;
 
 public class TestYSQLRecentCoverage {
 
@@ -97,6 +99,26 @@ public class TestYSQLRecentCoverage {
         assertTrue(rowWithNull, "row comparison with a NULL subkey was not generated");
         assertTrue(crossTypeIn, "cross-type IN list was not generated");
         assertTrue(hashRange, "hash-code range was not generated");
+    }
+
+    @Test
+    public void mergeScanPutsIncludeColumnInHashCodeEquivalenceClass() {
+        List<YSQLColumn> columns = List.of(new YSQLColumn("c0", YSQLDataType.INT),
+                new YSQLColumn("c1", YSQLDataType.INT), new YSQLColumn("c2", YSQLDataType.INT),
+                new YSQLColumn("c3", YSQLDataType.INT),
+                new YSQLColumn("c4", YSQLDataType.INT, "(yb_hash_code(c0) % 4)"));
+        YSQLTable table = new YSQLTable("t0", columns, List.of(), YSQLTable.TableType.STANDARD, List.of(), false,
+                false);
+        assertEquals(
+                "SELECT /*+IndexOnlyScan(t0 t0_hc_idx)*/ c0, c1, c3 FROM t0 WHERE c0 IN (1, 2)"
+                        + " AND yb_hash_code(c0) = c3 ORDER BY yb_hash_code(c0), c1",
+                YSQLMergeScanQueryGenerator.generateIncludeEquivalence(table, 1, 2));
+        YSQLTable narrow = new YSQLTable("t1", List.of(columns.get(0), columns.get(1), columns.get(4)), List.of(),
+                YSQLTable.TableType.STANDARD, List.of(), false, false);
+        assertThrows(IgnoreMeException.class,
+                () -> YSQLMergeScanQueryGenerator.generateIncludeEquivalence(narrow, 1, 2));
+        assertTrue(YSQLTableGenerator.generateHashBucketTable("t2").getExpectedErrors()
+                .errorIsExpected("ERROR: cannot colocate hash partitioned index"));
     }
 
     private static YSQLGlobalState stateWithTables(List<YSQLTable> tables) {
