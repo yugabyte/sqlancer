@@ -195,9 +195,6 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
         YSQLErrors.addCommonFetchErrors(errors);
         YSQLErrors.addTransactionErrors(errors);
         YSQLErrors.addSubqueryErrors(errors);
-        if (YugabyteBugs.bugDistinctJoinPathkeyNotFound) {
-            errors.add("could not find pathkey item to sort");
-        }
     }
 
     // YugabyteDB mode uses all flips; PostgreSQL-compatible mode drops every flip that sets a yb_ parameter (it would

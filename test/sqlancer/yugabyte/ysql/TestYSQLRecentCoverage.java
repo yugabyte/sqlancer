@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import sqlancer.IgnoreMeException;
 import sqlancer.MainOptions;
 import sqlancer.Randomly;
+import sqlancer.common.query.ExpectedErrors;
 import sqlancer.yugabyte.YugabyteBugs;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
@@ -24,6 +26,7 @@ import sqlancer.yugabyte.ysql.ast.YSQLExpression;
 import sqlancer.yugabyte.ysql.ast.YSQLInOperation;
 import sqlancer.yugabyte.ysql.ast.YSQLRowComparison;
 import sqlancer.yugabyte.ysql.ast.YSQLRowComparison.RowComparisonOperator;
+import sqlancer.yugabyte.ysql.gen.YSQLAddColumnDefaultGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMaterializedViewIndexGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMergeScanQueryGenerator;
@@ -100,6 +103,32 @@ public class TestYSQLRecentCoverage {
         assertTrue(rowWithNull, "row comparison with a NULL subkey was not generated");
         assertTrue(crossTypeIn, "cross-type IN list was not generated");
         assertTrue(hashRange, "hash-code range was not generated");
+    }
+
+    @Test
+    public void stressFailuresAreExpectedErrors() {
+        boolean saved = YugabyteBugs.bugDistinctJoinPathkeyNotFound;
+        try {
+            YugabyteBugs.bugDistinctJoinPathkeyNotFound = true;
+            ExpectedErrors fetch = new ExpectedErrors();
+            YSQLErrors.addCommonFetchErrors(fetch);
+            assertTrue(fetch.errorIsExpected("ERROR: could not find pathkey item to sort"));
+            YugabyteBugs.bugDistinctJoinPathkeyNotFound = false;
+            ExpectedErrors fixed = new ExpectedErrors();
+            YSQLErrors.addCommonFetchErrors(fixed);
+            assertFalse(fixed.errorIsExpected("ERROR: could not find pathkey item to sort"));
+        } finally {
+            YugabyteBugs.bugDistinctJoinPathkeyNotFound = saved;
+        }
+        ExpectedErrors expression = new ExpectedErrors();
+        YSQLErrors.addCommonExpressionErrors(expression);
+        assertTrue(expression.errorIsExpected("ERROR: DECIMAL does not support NaN yet"));
+        YSQLTable table = new YSQLTable("t0", List.of(new YSQLColumn("c0", YSQLDataType.INT)), List.of(),
+                YSQLTable.TableType.STANDARD, List.of(), false, false);
+        assertTrue(YSQLAddColumnDefaultGenerator.create(stateWithTables(List.of(table))).getExpectedErrors()
+                .errorIsExpected("ERROR: integer out of range"));
+        assertTrue(YSQLProvider.isRetryableDatabaseCreationError(new SQLException(
+                "ERROR: Namespace deletion not allowed when State = DELETING: IN_TRANSITION_CAN_RETRY")));
     }
 
     @Test

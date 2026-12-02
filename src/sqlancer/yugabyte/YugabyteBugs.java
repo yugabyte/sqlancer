@@ -123,8 +123,9 @@ public final class YugabyteBugs {
     public static boolean bugPushedMinMaxCharDropsPadding = true;
 
     // YSQL: SELECT DISTINCT over a join fails with "could not find pathkey item to sort" when the other table filters
-    // on an equality of two of its own columns that an index covers and distinct pushdown is on. While this holds,
-    // YSQLScanGUCOracle expects that error.
+    // on an equality of two of its own columns that an index covers and distinct pushdown is on; a single-table
+    // DISTINCT with "c IN (<expression over its own columns>)" fails the same way. While this holds, every query
+    // expects that error (YSQLErrors.addKnownIssues).
     // https://github.com/yugabyte/yugabyte-db/issues/36402
     public static boolean bugDistinctJoinPathkeyNotFound = true;
 

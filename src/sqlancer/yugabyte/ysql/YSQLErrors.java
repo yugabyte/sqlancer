@@ -30,6 +30,9 @@ public final class YSQLErrors {
         if (YugabyteBugs.bugYbHashCodeSaopIndexQual) {
             errors.add("indexqual doesn't have key on left side");
         }
+        if (YugabyteBugs.bugDistinctJoinPathkeyNotFound) {
+            errors.add("could not find pathkey item to sort");
+        }
         if (YugabyteBugs.bugPlannerVariableNotFoundInSubplan) {
             errors.add("variable not found in subplan target list");
         }
@@ -189,6 +192,7 @@ public final class YSQLErrors {
         // EXTRACT(field FROM x) rejects fields that the source type lacks, e.g. HOUR FROM date or DOY FROM interval.
         errors.addRegexString("unit \"[^\"]+\" not supported for type");
         errors.add("DECIMAL does not support Infinity yet");
+        errors.add("DECIMAL does not support NaN yet");
         // PostgreSQL 17+ SQL/JSON functions (json_exists, json_value, json_query) reject malformed jsonpath strings.
         errors.add("of jsonpath input");
         // A JSON_TABLE scalar subquery may reference an ungrouped outer column inside GROUP BY/HAVING queries.

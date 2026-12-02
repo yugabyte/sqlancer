@@ -65,6 +65,8 @@ public final class YSQLAddColumnDefaultGenerator {
         errors.add("tables can have at most");
         errors.add("violates check constraint"); // an existing CHECK rejects the new value during a rewrite
         errors.add("cannot alter type"); // the table is the row type of another table's column
+        // Planning the WHERE of the check evaluates the table's CHECK constraints for constraint exclusion.
+        errors.add("integer out of range");
         if (YugabyteBugs.bugAddColumnInlinedSqlDefaultReadsNull) {
             errors.add(MISSING_DEFAULT);
         }

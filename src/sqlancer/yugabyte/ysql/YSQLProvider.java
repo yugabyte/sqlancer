@@ -558,7 +558,7 @@ public class YSQLProvider extends SQLProviderAdapter<YSQLGlobalState, YSQLOption
         }
     }
 
-    private boolean isRetryableDatabaseCreationError(Exception e) {
+    static boolean isRetryableDatabaseCreationError(Exception e) {
         String msg = e.getMessage();
         if (msg == null) {
             return false;
@@ -568,8 +568,8 @@ public class YSQLProvider extends SQLProviderAdapter<YSQLGlobalState, YSQLOption
                 || msg.contains("is being accessed by other users") || msg.contains("connection has been closed")
                 || msg.contains("An I/O error occurred while sending to the backend") || msg.contains("does not exist")
                 || msg.contains("already exists") || msg.contains("Timed out waiting")
-                || msg.contains("Restarting a DDL transaction not supported")
-                || msg.contains("insufficient disk space");
+                || msg.contains("Restarting a DDL transaction not supported") || msg.contains("insufficient disk space")
+                || msg.contains("Namespace deletion not allowed");
     }
 
     private Connection createConnectionSafely(String entryURL, String user, String password) {
