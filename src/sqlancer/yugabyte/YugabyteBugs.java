@@ -164,6 +164,11 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/37820
     public static boolean bugEmptyArrayComparisonReducesOuterJoin = true;
 
+    // YSQL: with yb_test_skip_binding_scan_keys = on, a yb_hash_code(c) range condition is not rechecked and returns
+    // rows outside the range, and a merge scan over a yb_hash_code bucket key can return no rows. While this holds,
+    // YSQLScanGUCOracle does not set it for queries over yb_hash_code or a hash-bucket table.
+    public static boolean bugSkipBindingScanKeysIgnoresHashCode = true;
+
     private YugabyteBugs() {
     }
 

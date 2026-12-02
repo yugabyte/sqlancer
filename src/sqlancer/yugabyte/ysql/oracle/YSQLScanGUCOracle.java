@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import sqlancer.ComparatorHelper;
@@ -50,6 +51,8 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
      * Each entry is a set of {@code param=value} assignments applied together (e.g. YB bitmap scan needs both the YB
      * and the stock PostgreSQL toggle). All defaults below are result-preserving plan-only knobs.
      */
+    static final String SKIP_BINDING_SCAN_KEYS = "yb_test_skip_binding_scan_keys=on";
+
     private static final String[][] GUC_FLIPS = { //
             { "yb_enable_bitmapscan=true", "enable_bitmapscan=true" }, //
             { "enable_seqscan=off" }, //
@@ -124,7 +127,7 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             { "yb_plpgsql_disable_prefetch_in_for_query=on" }, //
             // Leave every scan key unbound so DocDB returns all rows and PostgreSQL rechecks them (the path an
             // out-of-range integer key takes, YB #34277), and drop DocKey lower/upper bounds on hash-sharded scans.
-            { "yb_test_skip_binding_scan_keys=on" }, //
+            { SKIP_BINDING_SCAN_KEYS }, //
             { "yb_allow_dockey_bounds=off" }, //
             // Scan every partition, so a DEFAULT or bounded partition that pruning wrongly skips shows its rows (YB
             // #36208, #36209 on multi-column RANGE partitions).
@@ -269,7 +272,8 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
         YSQLResultSizeGuard.skipIfTooLarge(queryString, errors, state);
         List<String> defaultResult = ComparatorHelper.getResultSetAllColumnsAsString(queryString, errors, state);
 
-        String[] flip = Randomly.fromList(flipsFor(GUC_FLIPS, PG_GUC_FLIPS, state.isPgCompatible()));
+        String[] flip = Randomly.fromList(
+                flipsForQuery(flipsFor(GUC_FLIPS, PG_GUC_FLIPS, state.isPgCompatible()), queryString, bucketTables));
         List<String> flippedResult;
         try {
             applyGuc(flip, true);
@@ -286,6 +290,15 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
         }
         combined.add(queryString);
         ComparatorHelper.assumeResultSetsAreEqual(defaultResult, flippedResult, queryString, combined, state);
+    }
+
+    static List<String[]> flipsForQuery(List<String[]> flips, String query, List<YSQLTable> bucketTables) {
+        boolean readsHashCode = query.contains("yb_hash_code(") || bucketTables.stream()
+                .anyMatch(t -> Pattern.compile("\\b" + Pattern.quote(t.getName()) + "\\b").matcher(query).find());
+        if (!YugabyteBugs.bugSkipBindingScanKeysIgnoresHashCode || !readsHashCode) {
+            return flips;
+        }
+        return flips.stream().filter(f -> !SKIP_BINDING_SCAN_KEYS.equals(f[0])).collect(Collectors.toList());
     }
 
     // Shapes the PostgreSQL 17/18 flips act on, which random WHERE-only queries never contain: a self-join on a unique

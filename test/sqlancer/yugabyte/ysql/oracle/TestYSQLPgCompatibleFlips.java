@@ -9,6 +9,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import sqlancer.yugabyte.amp.YugabyteAmpProvider;
+import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
+import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
+import sqlancer.yugabyte.ysql.YSQLSchema.YSQLTable;
 
 public class TestYSQLPgCompatibleFlips {
 
@@ -30,6 +33,18 @@ public class TestYSQLPgCompatibleFlips {
         assertEquals("enable_seqscan=off", flips.get(0)[0]);
         assertEquals("enable_memoize=off", flips.get(1)[0]);
         assertTrue(flips.stream().flatMap(Arrays::stream).noneMatch(a -> a.startsWith("yb_")));
+    }
+
+    @Test
+    public void skipBindingFlipAvoidsHashCodeQueries() {
+        List<String[]> flips = List.of(new String[] { "enable_seqscan=off" },
+                new String[] { YSQLScanGUCOracle.SKIP_BINDING_SCAN_KEYS });
+        List<YSQLTable> buckets = List.of(new YSQLTable("t1", List.of(new YSQLColumn("c0", YSQLDataType.INT)),
+                List.of(), YSQLTable.TableType.STANDARD, List.of(), false, false));
+        assertEquals(1, YSQLScanGUCOracle.flipsForQuery(flips, "SELECT DISTINCT t1.c1 FROM t1*", buckets).size());
+        assertEquals(1, YSQLScanGUCOracle
+                .flipsForQuery(flips, "SELECT c0 FROM t0 WHERE yb_hash_code(t0.c0) >= 1", buckets).size());
+        assertEquals(2, YSQLScanGUCOracle.flipsForQuery(flips, "SELECT t10.c0 FROM t10", buckets).size());
     }
 
     @Test
