@@ -830,7 +830,9 @@ public class YSQLExpressionGenerator implements ExpressionGenerator<YSQLExpressi
         YSQLExpression left = column == null ? generateExpression(depth + 1, type)
                 : YSQLColumnValue.create(column, null);
         List<YSQLExpression> elements = new ArrayList<>();
-        int nrElements = Randomly.getBooleanWithRatherLowProbability() ? 0 : Randomly.smallNumber() + 1;
+        boolean empty = !YugabyteBugs.bugEmptyArrayComparisonReducesOuterJoin
+                && Randomly.getBooleanWithRatherLowProbability();
+        int nrElements = empty ? 0 : Randomly.smallNumber() + 1;
         for (int i = 0; i < nrElements; i++) {
             elements.add(Randomly.getBooleanWithRatherLowProbability() ? YSQLConstant.createNullConstant()
                     : generateConstant(r, type));

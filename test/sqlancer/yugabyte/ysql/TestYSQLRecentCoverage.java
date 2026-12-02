@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import sqlancer.IgnoreMeException;
 import sqlancer.MainOptions;
 import sqlancer.Randomly;
+import sqlancer.yugabyte.YugabyteBugs;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLTable;
@@ -99,6 +100,40 @@ public class TestYSQLRecentCoverage {
         assertTrue(rowWithNull, "row comparison with a NULL subkey was not generated");
         assertTrue(crossTypeIn, "cross-type IN list was not generated");
         assertTrue(hashRange, "hash-code range was not generated");
+    }
+
+    @Test
+    public void emptyArrayComparisonsFollowOuterJoinBugFlag() {
+        boolean saved = YugabyteBugs.bugEmptyArrayComparisonReducesOuterJoin;
+        try {
+            YugabyteBugs.bugEmptyArrayComparisonReducesOuterJoin = true;
+            assertEquals(0, countArrayComparisons(true));
+            YugabyteBugs.bugEmptyArrayComparisonReducesOuterJoin = false;
+            assertTrue(countArrayComparisons(true) > 0, "empty array comparison was not generated");
+        } finally {
+            YugabyteBugs.bugEmptyArrayComparisonReducesOuterJoin = saved;
+        }
+        assertTrue(countArrayComparisons(false) > 0, "array comparison was not generated");
+    }
+
+    private static int countArrayComparisons(boolean emptyOnly) {
+        YSQLGlobalState state = stateWithTables(List.of());
+        state.setMainOptions(new MainOptions());
+        state.setDbmsSpecificOptions(new YSQLOptions());
+        YSQLExpressionGenerator generator = new YSQLExpressionGenerator(state)
+                .setColumns(List.of(new YSQLColumn("a", YSQLDataType.INT), new YSQLColumn("b", YSQLDataType.TEXT)));
+        int count = 0;
+        for (int i = 0; i < 5000; i++) {
+            try {
+                String sql = YSQLVisitor.asString(generator.generateExpression(YSQLDataType.BOOLEAN));
+                if (sql.contains(emptyOnly ? "ARRAY[]" : "ARRAY[")) {
+                    count++;
+                }
+            } catch (IgnoreMeException ignored) {
+                // Skip unsupported expressions.
+            }
+        }
+        return count;
     }
 
     @Test

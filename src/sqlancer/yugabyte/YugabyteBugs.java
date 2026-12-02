@@ -157,6 +157,12 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/35973
     public static boolean bugAgeTimestamptzPushdownCrash;
 
+    // YSQL: an ANY/ALL over an empty array is treated as strict below the top of WHERE, so the planner reduces an
+    // outer join to an inner join and drops the NULL-extended rows (#37820); pushed down to DocDB, it can also
+    // evaluate to NULL (#36895). While this holds, the expression generator writes no empty arrays.
+    // https://github.com/yugabyte/yugabyte-db/issues/37820
+    public static boolean bugEmptyArrayComparisonReducesOuterJoin = true;
+
     private YugabyteBugs() {
     }
 
