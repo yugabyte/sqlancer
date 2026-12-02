@@ -76,7 +76,7 @@ public final class YugabyteBugs {
     // YSQL: on a partitioned table, "SELECT ... FOR UPDATE NOWAIT" on a row another transaction holds fails with
     // "could not serialize access ... (yb_max_query_layer_retries ... exhausted)" (40001) instead of "could not obtain
     // lock on row" (55P03) when that row is not in the last partition scanned. While this holds,
-    // YSQLSkipLockedOracle does not use NOWAIT on its partitioned table in YugabyteDB mode.
+    // YSQLSkipLockedOracle does not use NOWAIT on a table with partitions or children in YugabyteDB mode.
     // https://github.com/yugabyte/yugabyte-db/issues/34844
     public static boolean bugNowaitOnPartitionedTableRetriesAsConflict = true;
 

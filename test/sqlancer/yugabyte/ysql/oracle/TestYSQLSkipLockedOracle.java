@@ -26,6 +26,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import sqlancer.yugabyte.YugabyteBugs;
 import sqlancer.yugabyte.ysql.ast.YSQLSelect.ForClause;
 
 public class TestYSQLSkipLockedOracle {
@@ -97,6 +98,30 @@ public class TestYSQLSkipLockedOracle {
         List<String> queue = YSQLSkipLockedOracle.expectedSkipLocked(ALL, LOCKED, true, 2);
         assertNotNull(YSQLSkipLockedOracle.compare(queue, Arrays.asList("c", "a"), true));
         assertNotNull(YSQLSkipLockedOracle.compare(queue, Arrays.asList("a", "b"), true));
+    }
+
+    @Test
+    public void releaseProbeWaitsForAsyncAbortButRejectsLeak() {
+        List<String> held = List.of("1", "2", "3");
+        int[] calls = { 0 };
+        assertNull(YSQLSkipLockedOracle.releasedMismatch(held,
+                () -> calls[0]++ < 2 ? List.of("2", "3") : List.of("1", "2", "3"), 5, 1));
+        assertNotNull(YSQLSkipLockedOracle.releasedMismatch(held, () -> List.of("2", "3"), 5, 1));
+    }
+
+    @Test
+    public void nowaitAvoidsEveryTableWithPartitions() {
+        boolean saved = YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict;
+        try {
+            YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict = true;
+            assertTrue(YSQLSkipLockedOracle.nowaitHitsPartitionConflict(false, true));
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsPartitionConflict(false, false));
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsPartitionConflict(true, true));
+            YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict = false;
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsPartitionConflict(false, true));
+        } finally {
+            YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict = saved;
+        }
     }
 
     // Live negative control, opt-in like TestYSQLRecentCoverageDatabase: against a real YSQL server the oracle's

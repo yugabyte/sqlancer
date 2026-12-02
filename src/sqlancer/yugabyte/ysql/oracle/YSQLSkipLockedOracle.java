@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import sqlancer.IgnoreMeException;
@@ -73,6 +74,8 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
     private static final int LOCK_TIMEOUT_MS = 300;
     private static final int MAX_LOCKED_ROWS = 64;
     private static final int MAX_VERIFIED_ROWS = 256;
+    private static final int RELEASE_RETRIES = 10;
+    private static final int RELEASE_RETRY_MS = 200;
     private static final int SCRATCH_ROWS = 300;
     private static final String RU = "READ UNCOMMITTED";
     private static final String RC = "READ COMMITTED";
@@ -119,6 +122,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         List<String> rows;
         final Map<String, Set<ForClause>> held = new HashMap<>();
         String preparedGid;
+        boolean hasChildren;
 
         void hold(Collection<String> lockedRows, ForClause strength) {
             for (String r : lockedRows) {
@@ -223,8 +227,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         plan.limit = plan.shape == ReadShape.QUEUE_LIMIT ? (Integer) (int) Randomly.getNotCachedInteger(1, 6) : null;
         plan.settings = randomReadSettings();
         Target target = Randomly.fromOptions(Target.values());
-        if (!pg && target == Target.PARTITIONED && plan.policy == Policy.NOWAIT
-                && YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict) {
+        if (plan.policy == Policy.NOWAIT && nowaitHitsPartitionConflict(pg, target == Target.PARTITIONED)) {
             plan.policy = Policy.SKIP_LOCKED;
         }
 
@@ -233,6 +236,9 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
             execute(a, "SET statement_timeout = " + STATEMENT_TIMEOUT_MS, log, "A");
             Locks locks = target == Target.USER_TABLE ? lockUserTable(a, isolationA, log)
                     : lockScratch(a, target, isolationA, log);
+            if (plan.policy == Policy.NOWAIT && nowaitHitsPartitionConflict(pg, locks.hasChildren)) {
+                plan.policy = Policy.SKIP_LOCKED;
+            }
             try {
                 runReaders(locks, plan, a, b, c, log);
             } finally {
@@ -297,6 +303,8 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         locks.from = t;
         locks.alias = t;
         locks.id = rowId(t, pg);
+        locks.hasChildren = !queryRaw(a, "SELECT 1 FROM pg_inherits WHERE inhparent = '" + t + "'::regclass LIMIT 1")
+                .isEmpty();
         log.add("-- A: SELECT " + locks.id + " FROM " + t + ";");
         YSQLExpressionGenerator gen = new YSQLExpressionGenerator(state).setColumns(table.getColumns());
         locks.predicate = Randomly.getBoolean() ? "TRUE"
@@ -564,10 +572,31 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         }
         List<String> probe = new ArrayList<>(locks.held.keySet());
         probe = probe.subList(0, Math.min(MAX_VERIFIED_ROWS, probe.size()));
-        String mismatch = compare(probe, probeForUpdate(c, locks, probe, context), false);
+        List<String> expected = probe;
+        String mismatch = releasedMismatch(expected, () -> probeForUpdate(c, locks, expected, context), RELEASE_RETRIES,
+                RELEASE_RETRY_MS);
         if (mismatch != null) {
             throw new AssertionError("locks were not released after rollback: " + mismatch + context);
         }
+    }
+
+    // YugabyteDB applies a rollback's abort after ROLLBACK returns, so a lock can stay visible briefly.
+    static String releasedMismatch(List<String> expected, Supplier<List<String>> lockable, int retries, long sleepMs) {
+        String mismatch = compare(expected, lockable.get(), false);
+        for (int retry = 0; mismatch != null && retry < retries; retry++) {
+            try {
+                Thread.sleep(sleepMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IgnoreMeException();
+            }
+            mismatch = compare(expected, lockable.get(), false);
+        }
+        return mismatch;
+    }
+
+    static boolean nowaitHitsPartitionConflict(boolean pg, boolean partitioned) {
+        return !pg && partitioned && YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict;
     }
 
     // Session D: a second queue consumer while B still holds its rows. It must skip everything A or B holds with a
