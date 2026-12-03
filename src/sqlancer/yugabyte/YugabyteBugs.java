@@ -43,7 +43,8 @@ public final class YugabyteBugs {
     // YSQL: while a REPEATABLE READ transaction holds a row lock, a READ COMMITTED "SELECT ... FOR <strength> NOWAIT"
     // on a conflicting strength does not fail with "could not obtain lock on row". It aborts the holder ("expired or
     // aborted by a conflict") and returns the locked rows. Two READ COMMITTED sessions behave correctly. While this
-    // holds, YSQLSkipLockedOracle checks NOWAIT only when both sessions are READ COMMITTED.
+    // holds, YSQLSkipLockedOracle checks NOWAIT only when both sessions are READ COMMITTED and
+    // yb_enable_read_committed_isolation is on.
     public static boolean bugNowaitAbortsRepeatableReadHolder = true;
 
     // YSQL: "UPDATE t SET pk = pk" (a primary-key column set to its own value) takes no row lock. Another session's

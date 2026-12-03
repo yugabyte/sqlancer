@@ -90,6 +90,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
     private final ExpectedErrors setupErrors = new ExpectedErrors();
     private boolean scratchReady;
     private Boolean objectLocking;
+    private Boolean readCommitted;
 
     private enum Target {
         USER_TABLE, PARENT, PARTITIONED
@@ -227,7 +228,8 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         plan.limit = plan.shape == ReadShape.QUEUE_LIMIT ? (Integer) (int) Randomly.getNotCachedInteger(1, 6) : null;
         plan.settings = randomReadSettings();
         Target target = Randomly.fromOptions(Target.values());
-        if (plan.policy == Policy.NOWAIT && nowaitHitsPartitionConflict(pg, target == Target.PARTITIONED)) {
+        if (plan.policy == Policy.NOWAIT && (nowaitHitsPartitionConflict(pg, target == Target.PARTITIONED)
+                || nowaitHitsRepeatableReadHolder(pg, readCommittedEnabled()))) {
             plan.policy = Policy.SKIP_LOCKED;
         }
 
@@ -599,6 +601,11 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         return !pg && partitioned && YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict;
     }
 
+    // With yb_enable_read_committed_isolation off, READ COMMITTED and READ UNCOMMITTED run as REPEATABLE READ.
+    static boolean nowaitHitsRepeatableReadHolder(boolean pg, boolean readCommitted) {
+        return !pg && !readCommitted && YugabyteBugs.bugNowaitAbortsRepeatableReadHolder;
+    }
+
     // Session D: a second queue consumer while B still holds its rows. It must skip everything A or B holds with a
     // conflicting strength, so the two consumers never get the same row.
     private List<String> secondConsumer(Locks locks, Connection d, List<String> bRows, ForClause strengthB,
@@ -882,6 +889,21 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
                         + " committed rows now violate it\n" + String.join("\n", log));
             }
         }
+    }
+
+    private boolean readCommittedEnabled() {
+        if (readCommitted == null) {
+            try (Connection con = openSession(); Statement s = con.createStatement()) {
+                s.execute("BEGIN ISOLATION LEVEL READ COMMITTED");
+                try (ResultSet rs = s.executeQuery("SHOW yb_effective_transaction_isolation_level")) {
+                    readCommitted = rs.next() && "read committed".equals(rs.getString(1));
+                }
+                s.execute("ROLLBACK");
+            } catch (SQLException e) {
+                readCommitted = false;
+            }
+        }
+        return readCommitted;
     }
 
     private boolean objectLockingEnabled() {

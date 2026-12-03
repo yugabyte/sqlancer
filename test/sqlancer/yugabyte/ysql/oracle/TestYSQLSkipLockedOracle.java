@@ -124,6 +124,21 @@ public class TestYSQLSkipLockedOracle {
         }
     }
 
+    @Test
+    public void nowaitNeedsReadCommittedWhileRepeatableReadHolderBugHolds() {
+        boolean saved = YugabyteBugs.bugNowaitAbortsRepeatableReadHolder;
+        try {
+            YugabyteBugs.bugNowaitAbortsRepeatableReadHolder = true;
+            assertTrue(YSQLSkipLockedOracle.nowaitHitsRepeatableReadHolder(false, false));
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsRepeatableReadHolder(false, true));
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsRepeatableReadHolder(true, false));
+            YugabyteBugs.bugNowaitAbortsRepeatableReadHolder = false;
+            assertFalse(YSQLSkipLockedOracle.nowaitHitsRepeatableReadHolder(false, false));
+        } finally {
+            YugabyteBugs.bugNowaitAbortsRepeatableReadHolder = saved;
+        }
+    }
+
     // Live negative control, opt-in like TestYSQLRecentCoverageDatabase: against a real YSQL server the oracle's
     // expectation must match SKIP LOCKED and NOWAIT, and the lock-ignoring expectation must not.
     @Test
