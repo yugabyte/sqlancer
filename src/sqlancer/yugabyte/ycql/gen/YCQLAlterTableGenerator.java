@@ -41,6 +41,7 @@ public final class YCQLAlterTableGenerator {
 
         errors.add("Alter key column. Can't alter key column");
         errors.add("cannot remove a key column");
+        errors.add("Can't drop column used in an index");
 
         return new SQLQueryAdapter(sb.toString(), errors, true);
     }

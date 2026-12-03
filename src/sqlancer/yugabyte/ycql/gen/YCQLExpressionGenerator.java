@@ -38,7 +38,8 @@ public final class YCQLExpressionGenerator extends UntypedExpressionGenerator<YC
         this.globalState = globalState;
     }
 
-    // Generates an expression for a value context (SELECT projection, ORDER BY), where logical operators are illegal.
+    // Generates an expression for a value context (SELECT projection, ORDER BY, partial index predicate) without
+    // logical operators.
     public YCQLExpression generateValueExpression() {
         boolean previous = valueContext;
         valueContext = bugYcqlLogicalInValueContext;

@@ -5,10 +5,15 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/14330
     public static boolean bug14330 = true;
 
-    // YCQL: a logical AND/OR whose operands are values (not conditions) aborts the tserver via a CHECK in
-    // ql_expr.cc (EvalQLCondition) when evaluated in a value context such as a SELECT projection list or ORDER BY.
-    // While unfixed, do not generate logical operators in value contexts so the fuzzer can explore past this crash.
+    // https://github.com/yugabyte/yugabyte-db/issues/6800: a logical AND/OR whose operands are values (not
+    // conditions) aborts the tserver via a CHECK in ql_expr.cc (EvalQLCondition) when evaluated in a value context
+    // such as a SELECT projection list or ORDER BY, or in a partial index predicate on a write to the table.
+    // While unfixed, do not generate logical operators there so the fuzzer can explore past this crash.
     public static boolean bugYcqlLogicalInValueContext = true;
+
+    // https://github.com/yugabyte/yugabyte-db/issues/8702: YCQL accepts a partial index predicate that names no
+    // column (WHERE true), then every write to the table fails with "illegal or unknown operator".
+    public static boolean bug8702 = true;
 
     // YSQL: the optimizer estimates the selectivity of arbitrary boolean expressions coarsely and non-monotonically
     // (e.g. "A OR B" can be estimated below "A"), so the CERT oracle's predicate-selectivity mutations (WHERE/AND/OR)

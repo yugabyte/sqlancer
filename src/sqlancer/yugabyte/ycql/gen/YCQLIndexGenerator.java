@@ -3,6 +3,8 @@ package sqlancer.yugabyte.ycql.gen;
 import sqlancer.Randomly;
 import sqlancer.common.gen.AbstractIndexGenerator;
 import sqlancer.common.query.SQLQueryAdapter;
+import sqlancer.yugabyte.YugabyteBugs;
+import sqlancer.yugabyte.ycql.YCQLErrors;
 import sqlancer.yugabyte.ycql.YCQLProvider.YCQLGlobalState;
 import sqlancer.yugabyte.ycql.YCQLSchema.YCQLColumn;
 import sqlancer.yugabyte.ycql.YCQLSchema.YCQLTable;
@@ -35,13 +37,17 @@ public class YCQLIndexGenerator extends AbstractIndexGenerator<YCQLColumn> {
         sb.append(table.getName());
         appendIndexColumnList(table.getRandomNonEmptyColumnSubset(), false);
         if (Randomly.getBoolean()) {
-            YCQLExpression expr = new YCQLExpressionGenerator(globalState).setColumns(table.getColumns())
-                    .generateExpression();
-            appendWhereClause(YCQLToStringVisitor.asString(expr));
+            YCQLExpressionGenerator gen = new YCQLExpressionGenerator(globalState);
+            gen.setColumns(table.getColumns());
+            YCQLExpression expr = gen.generateValueExpression();
+            String predicate = YCQLToStringVisitor.asString(expr);
+            if (!YugabyteBugs.bug8702 || predicate.contains(table.getName() + ".")) {
+                appendWhereClause(predicate);
+            }
         }
         errors.add("Query timed out after PT2S");
-        errors.add("Invalid SQL Statement");
-        errors.add("Invalid CQL Statement");
+        YCQLErrors.addExpressionErrors(errors);
+        errors.add("Duplicate Object");
         errors.add(
                 "Invalid Table Definition. Transactions cannot be enabled in an index of a table without transactions enabled.");
     }

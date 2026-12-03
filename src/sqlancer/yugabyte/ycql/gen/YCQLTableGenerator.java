@@ -39,6 +39,9 @@ public class YCQLTableGenerator extends AbstractTableGenerator<YCQLColumn> {
         sb.append(primaryKeyColumns.stream().map(AbstractTableColumn::getName).collect(Collectors.joining(", ")));
         sb.append(")");
         sb.append(")");
+        if (Randomly.getBoolean()) {
+            sb.append(" WITH transactions = { 'enabled' : true }");
+        }
     }
 
     private static List<YCQLColumn> getNewColumns() {
