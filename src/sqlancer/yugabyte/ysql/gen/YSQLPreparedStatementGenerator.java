@@ -19,6 +19,20 @@ public final class YSQLPreparedStatementGenerator {
     }
 
     public static SQLQueryAdapter generate(YSQLGlobalState globalState) {
+        ExpectedErrors errors = expectedErrors();
+        switch (Randomly.fromOptions(0, 1, 2)) {
+        case 0:
+            return generatePrepare(globalState, errors);
+        case 1:
+            return generateExecute(globalState, errors);
+        case 2:
+            return generateDeallocate(errors);
+        default:
+            throw new AssertionError();
+        }
+    }
+
+    public static ExpectedErrors expectedErrors() {
         ExpectedErrors errors = new ExpectedErrors();
         YSQLErrors.addTransactionErrors(errors);
         YSQLErrors.addCommonExpressionErrors(errors);
@@ -41,17 +55,8 @@ public final class YSQLPreparedStatementGenerator {
         errors.add("duplicate key");
         errors.add("cannot perform");
         errors.add("You need an unconditional ON");
-
-        switch (Randomly.fromOptions(0, 1, 2)) {
-        case 0:
-            return generatePrepare(globalState, errors);
-        case 1:
-            return generateExecute(globalState, errors);
-        case 2:
-            return generateDeallocate(errors);
-        default:
-            throw new AssertionError();
-        }
+        YSQLErrors.addCommonInsertUpdateErrors(errors);
+        return errors;
     }
 
     private static SQLQueryAdapter generatePrepare(YSQLGlobalState globalState, ExpectedErrors errors) {
@@ -79,7 +84,6 @@ public final class YSQLPreparedStatementGenerator {
             sb.append("INSERT INTO ").append(table.getName());
             sb.append(" DEFAULT VALUES");
         }
-        YSQLErrors.addCommonInsertUpdateErrors(errors);
         return new SQLQueryAdapter(sb.toString(), errors);
     }
 
