@@ -11,13 +11,19 @@ public final class YSQLNotifyGenerator {
     private YSQLNotifyGenerator() {
     }
 
+    private static ExpectedErrors errors() {
+        ExpectedErrors errors = new ExpectedErrors();
+        YSQLErrors.addTransactionErrors(errors);
+        errors.add("creating internal objects for LISTEN/NOTIFY");
+        return errors;
+    }
+
     private static String getChannel() {
         return Randomly.fromOptions("asdf", "test");
     }
 
     public static SQLQueryAdapter createNotify(YSQLGlobalState globalState) {
-        ExpectedErrors errors = new ExpectedErrors();
-        YSQLErrors.addTransactionErrors(errors);
+        ExpectedErrors errors = errors();
         StringBuilder sb = new StringBuilder();
         sb.append("NOTIFY ");
         sb.append(getChannel());
@@ -31,15 +37,13 @@ public final class YSQLNotifyGenerator {
     }
 
     public static SQLQueryAdapter createListen() {
-        ExpectedErrors errors = new ExpectedErrors();
-        YSQLErrors.addTransactionErrors(errors);
+        ExpectedErrors errors = errors();
         String sb = "LISTEN " + getChannel();
         return new SQLQueryAdapter(sb, errors);
     }
 
     public static SQLQueryAdapter createUnlisten() {
-        ExpectedErrors errors = new ExpectedErrors();
-        YSQLErrors.addTransactionErrors(errors);
+        ExpectedErrors errors = errors();
         StringBuilder sb = new StringBuilder();
         sb.append("UNLISTEN ");
         if (Randomly.getBoolean()) {

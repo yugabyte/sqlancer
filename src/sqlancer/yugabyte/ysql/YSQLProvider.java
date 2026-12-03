@@ -173,10 +173,12 @@ public class YSQLProvider extends SQLProviderAdapter<YSQLGlobalState, YSQLOption
         case SET_CONSTRAINTS:
         case SET:
         case COMMENT_ON:
+            nrPerformed = 0;
+            break;
         case NOTIFY:
         case LISTEN:
         case UNLISTEN:
-            nrPerformed = 0; // LISTEN/NOTIFY disabled (requires ysql_yb_enable_listen_notify flag)
+            nrPerformed = globalState.isListenNotifyEnabled() ? r.getInteger(0, 2) : 0;
             break;
         case DELETE:
             nrPerformed = r.getInteger(0, 10);

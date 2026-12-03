@@ -32,6 +32,7 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
     private boolean vectorAvailable;
     // Whether the server is a build with assertions (debug_assertions = on); some known bugs only trip assertions.
     private boolean debugAssertions;
+    private boolean listenNotifyEnabled;
     private List<Character> allowedFunctionTypes = Arrays.asList(IMMUTABLE, STABLE, VOLATILE);
 
     @Override
@@ -44,6 +45,7 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
             loadColumnCollations(getConnection());
             this.vectorAvailable = checkVectorAvailable(getConnection());
             this.debugAssertions = checkDebugAssertions(getConnection());
+            this.listenNotifyEnabled = checkListenNotifyEnabled(getConnection());
         } catch (SQLException e) {
             throw new AssertionError(e);
         }
@@ -59,6 +61,18 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
 
     public boolean hasDebugAssertions() {
         return debugAssertions;
+    }
+
+    private boolean checkListenNotifyEnabled(SQLConnection con) {
+        try (Statement s = con.createStatement(); ResultSet rs = s.executeQuery("SHOW yb_enable_listen_notify")) {
+            return rs.next() && "on".equals(rs.getString(1));
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    public boolean isListenNotifyEnabled() {
+        return listenNotifyEnabled;
     }
 
     // Read-only probe of pg_available_extensions; swallows its own errors so connection setup is never broken by it.
