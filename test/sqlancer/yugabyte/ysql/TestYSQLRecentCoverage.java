@@ -16,6 +16,7 @@ import sqlancer.IgnoreMeException;
 import sqlancer.MainOptions;
 import sqlancer.Randomly;
 import sqlancer.common.query.ExpectedErrors;
+import sqlancer.common.query.SQLQueryAdapter;
 import sqlancer.yugabyte.YugabyteBugs;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
@@ -31,6 +32,7 @@ import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMaterializedViewIndexGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMergeScanQueryGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLTableGenerator;
+import sqlancer.yugabyte.ysql.oracle.YSQLScanGUCOracle;
 
 public class TestYSQLRecentCoverage {
 
@@ -183,6 +185,34 @@ public class TestYSQLRecentCoverage {
                 () -> YSQLMergeScanQueryGenerator.generateIncludeEquivalence(narrow, 1, 2));
         assertTrue(YSQLTableGenerator.generateHashBucketTable("t2").getExpectedErrors()
                 .errorIsExpected("ERROR: cannot colocate hash partitioned index"));
+    }
+
+    @Test
+    public void mergeScanOrdersByBothCollationsOfIndexedColumn() {
+        YSQLTable table = new YSQLTable("t0",
+                List.of(new YSQLColumn("c0", YSQLDataType.INT), new YSQLColumn("c1", YSQLDataType.TEXT),
+                        new YSQLColumn("c2", YSQLDataType.TEXT), new YSQLColumn("c3", YSQLDataType.INT)),
+                List.of(), YSQLTable.TableType.STANDARD, List.of(), false, false);
+        String merged = "SELECT /*+IndexOnlyScan(t0 t0_coll_idx) Set(yb_enable_cbo on) Set(enable_sort off) Set(yb_enable_expression_pushdown off)*/"
+                + " c1, c2, c3 FROM t0 WHERE c0 IN (0, 1) AND c2 = c1 ORDER BY c1, c2 COLLATE \"en-US-x-icu\", c3";
+        assertEquals(merged, YSQLMergeScanQueryGenerator.generateCollationOrder(table, 0, 1, true));
+        String sorted = YSQLMergeScanQueryGenerator.generateCollationOrder(table, 0, 1, false);
+        assertEquals(merged.replace(")*/", ") Set(yb_max_merge_scan_streams 0)*/"), sorted);
+        YSQLTable ints = new YSQLTable("t1", List.of(new YSQLColumn("c0", YSQLDataType.INT)), List.of(),
+                YSQLTable.TableType.STANDARD, List.of(), false, false);
+        assertThrows(IgnoreMeException.class,
+                () -> YSQLMergeScanQueryGenerator.generateCollationOrder(ints, 0, 1, true));
+        String ddl = YSQLTableGenerator.generateCollationIndexTable("t0").getQueryString();
+        assertTrue(ddl.contains("ON t0 (c0 ASC, c1 ASC, c2 ASC, c2 COLLATE \"en-US-x-icu\" ASC, c3 ASC)"), ddl);
+        SQLQueryAdapter seed = YSQLMergeScanQueryGenerator.generateCollationSeed(table);
+        assertTrue(seed.getQueryString().startsWith("INSERT INTO t0 (c0, c1, c2, c3) SELECT g % 3, "),
+                seed.getQueryString());
+        assertTrue(seed.getQueryString().endsWith("WHERE NOT EXISTS (SELECT FROM t0 WHERE c2 = c1);"),
+                seed.getQueryString());
+        assertTrue(seed.getExpectedErrors().errorIsExpected("violates not-null constraint"));
+        YSQLScanGUCOracle.assertSameOrder(List.of("a", "b"), List.of("a", "b"), merged, sorted);
+        assertThrows(AssertionError.class,
+                () -> YSQLScanGUCOracle.assertSameOrder(List.of("a", "b"), List.of("b", "a"), merged, sorted));
     }
 
     private static YSQLGlobalState stateWithTables(List<YSQLTable> tables) {

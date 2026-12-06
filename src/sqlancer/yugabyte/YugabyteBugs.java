@@ -175,6 +175,12 @@ public final class YugabyteBugs {
     // YSQLScanGUCOracle does not set it for queries over yb_hash_code or a hash-bucket table.
     public static boolean bugSkipBindingScanKeysIgnoresHashCode = true;
 
+    // YSQL: a merge scan over an index holding one column in two collations sorted the merged streams on the wrong
+    // one, returning rows out of order or crashing the backend. Fixed on master by yugabyte-db 69c9c2d4ccf; set to
+    // true against older builds to skip the collation order check of YSQLScanGUCOracle.
+    // https://github.com/yugabyte/yugabyte-db/issues/38181
+    public static boolean bugMergeScanSortsOnWrongCollationColumn;
+
     private YugabyteBugs() {
     }
 

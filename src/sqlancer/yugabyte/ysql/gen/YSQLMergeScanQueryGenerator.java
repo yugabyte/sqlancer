@@ -6,11 +6,16 @@ import java.util.stream.Collectors;
 
 import sqlancer.IgnoreMeException;
 import sqlancer.Randomly;
+import sqlancer.common.query.ExpectedErrors;
+import sqlancer.common.query.SQLQueryAdapter;
+import sqlancer.yugabyte.ysql.YSQLErrors;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLTable;
 
 public final class YSQLMergeScanQueryGenerator {
+
+    public static final String ICU_COLLATION = "en-US-x-icu";
 
     public enum Wrapper {
         SUBQUERY, CTE, MATERIALIZED_CTE, UNION_ALL
@@ -28,6 +33,48 @@ public final class YSQLMergeScanQueryGenerator {
 
     public static String includeIndexName(String tableName) {
         return tableName + "_hc_idx";
+    }
+
+    public static String collationIndexName(String tableName) {
+        return tableName + "_coll_idx";
+    }
+
+    public static boolean isCollationCandidate(YSQLTable table) {
+        List<YSQLDataType> types = table.getColumns().stream().map(YSQLColumn::getType).collect(Collectors.toList());
+        return !table.isView() && !table.isMaterializedView()
+                && types.equals(List.of(YSQLDataType.INT, YSQLDataType.TEXT, YSQLDataType.TEXT, YSQLDataType.INT));
+    }
+
+    public static SQLQueryAdapter generateCollationSeed(YSQLTable table) {
+        if (!isCollationCandidate(table)) {
+            throw new IgnoreMeException();
+        }
+        List<String> c = table.getColumns().stream().map(YSQLColumn::getName).collect(Collectors.toList());
+        ExpectedErrors errors = new ExpectedErrors();
+        YSQLErrors.addCommonInsertUpdateErrors(errors);
+        YSQLErrors.addTransactionErrors(errors);
+        errors.add("violates not-null constraint");
+        errors.add("violates foreign key constraint");
+        return new SQLQueryAdapter("INSERT INTO " + table.getName() + " (" + String.join(", ", c)
+                + ") SELECT g % 3, (ARRAY['x', 'Y', 'a', 'B'])[1 + g % 4], (ARRAY['x', 'Y', 'a', 'B'])[1 + g / 4 % 4], g"
+                + " FROM generate_series(0, 47) g WHERE NOT EXISTS (SELECT FROM " + table.getName() + " WHERE "
+                + c.get(2) + " = " + c.get(1) + ")", errors);
+    }
+
+    // The index from generateCollationIndexTable holds c2 in two collations. c2 = c1 makes the first of them
+    // redundant as a sort key, so the merge must sort on the second (yugabyte-db #38181).
+    public static String generateCollationOrder(YSQLTable table, long first, long second, boolean mergeScan) {
+        if (!isCollationCandidate(table)) {
+            throw new IgnoreMeException();
+        }
+        String t = table.getName();
+        List<String> c = table.getColumns().stream().map(YSQLColumn::getName).collect(Collectors.toList());
+        return "SELECT /*+IndexOnlyScan(" + t + " " + collationIndexName(t)
+                + ") Set(yb_enable_cbo on) Set(enable_sort off) Set(yb_enable_expression_pushdown off)"
+                + (mergeScan ? "" : " Set(yb_max_merge_scan_streams 0)") + "*/ " + c.get(1) + ", " + c.get(2) + ", "
+                + c.get(3) + " FROM " + t + " WHERE " + c.get(0) + " IN (" + first + ", " + second + ") AND " + c.get(2)
+                + " = " + c.get(1) + " ORDER BY " + c.get(1) + ", " + c.get(2) + " COLLATE \"" + ICU_COLLATION + "\", "
+                + c.get(3);
     }
 
     public static String generate(YSQLTable table) {

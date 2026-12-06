@@ -239,6 +239,14 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             checkAggregatePushdown();
             return;
         }
+        List<YSQLTable> collationTables = state.getSchema().getDatabaseTables().stream()
+                .filter(YSQLMergeScanQueryGenerator::isCollationCandidate).collect(Collectors.toList());
+        if (!state.isPgCompatible() && !YugabyteBugs.bugMergeScanSortsOnWrongCollationColumn
+                && state.getIcuCollations().contains(YSQLMergeScanQueryGenerator.ICU_COLLATION)
+                && !collationTables.isEmpty() && Randomly.getBoolean()) {
+            checkMergeScanCollationOrder(Randomly.fromList(collationTables));
+            return;
+        }
         YSQLTables targetTables = state.getSchema().getRandomTableNonEmptyTables();
         List<YSQLColumn> columns = targetTables.getColumns();
         YSQLExpressionGenerator gen = new YSQLExpressionGenerator(state).setColumns(columns);
@@ -356,6 +364,28 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             return select + " FROM " + outer.getName() + " l JOIN " + inner.getName() + " r ON " + equality;
         }
         return select + " FROM " + outer.getName() + " l, " + inner.getName() + " r WHERE " + equality;
+    }
+
+    private void checkMergeScanCollationOrder(YSQLTable table) throws SQLException {
+        SQLQueryAdapter seed = YSQLMergeScanQueryGenerator.generateCollationSeed(table);
+        state.getState().getLocalState().log(seed.getQueryString());
+        seed.execute(state);
+        long first = Randomly.getNotCachedInteger(0, 2);
+        String merged = YSQLMergeScanQueryGenerator.generateCollationOrder(table, first, first + 1, true);
+        String sorted = YSQLMergeScanQueryGenerator.generateCollationOrder(table, first, first + 1, false);
+        capturePlan(merged, "merge scan");
+        List<String> mergedResult = ComparatorHelper.getResultSetAllColumnsAsString(merged, errors, state);
+        List<String> sortedResult = ComparatorHelper.getResultSetAllColumnsAsString(sorted, errors, state);
+        assertSameOrder(mergedResult, sortedResult, merged, sorted);
+    }
+
+    public static void assertSameOrder(List<String> mergedResult, List<String> sortedResult, String merged,
+            String sorted) {
+        if (!mergedResult.equals(sortedResult)) {
+            throw new AssertionError(
+                    "Merge scan returns rows in a different order than a sort: " + mergedResult + " and " + sortedResult
+                            + System.lineSeparator() + merged + ";" + System.lineSeparator() + sorted + ";");
+        }
     }
 
     // Aggregates over a plain scan are pushed down to DocDB (Partial Aggregate); over an OFFSET 0 subquery they run in

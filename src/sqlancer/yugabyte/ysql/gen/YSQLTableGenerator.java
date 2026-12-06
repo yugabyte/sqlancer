@@ -80,6 +80,11 @@ public class YSQLTableGenerator {
         if (!globalState.isPgCompatible() && !generateOnlyKnown && Randomly.getBooleanWithRatherLowProbability()) {
             return generateHashBucketTable(tableName);
         }
+        if (!globalState.isPgCompatible() && !generateOnlyKnown
+                && globalState.getIcuCollations().contains(YSQLMergeScanQueryGenerator.ICU_COLLATION)
+                && Randomly.getBooleanWithSmallProbability()) {
+            return generateCollationIndexTable(tableName);
+        }
         if (globalState.isPgCompatible() && !generateOnlyKnown && Randomly.getBooleanWithRatherLowProbability()) {
             return generateTemporalTable(tableName);
         }
@@ -133,6 +138,17 @@ public class YSQLTableGenerator {
                                 + YSQLMergeScanQueryGenerator.includeIndexName(tableName) + " ON " + tableName
                                 + " (c0 HASH, c1 ASC) INCLUDE (c3)" : ""),
                 errors, true);
+    }
+
+    public static SQLQueryAdapter generateCollationIndexTable(String tableName) {
+        ExpectedErrors errors = new ExpectedErrors();
+        YSQLErrors.addCommonTableErrors(errors);
+        YSQLErrors.addTransactionErrors(errors);
+        return new SQLQueryAdapter("CREATE TABLE " + tableName
+                + " (c0 int, c1 text COLLATE \"C\", c2 text COLLATE \"C\", c3 int); CREATE INDEX NONCONCURRENTLY "
+                + YSQLMergeScanQueryGenerator.collationIndexName(tableName) + " ON " + tableName
+                + " (c0 ASC, c1 ASC, c2 ASC, c2 COLLATE \"" + YSQLMergeScanQueryGenerator.ICU_COLLATION
+                + "\" ASC, c3 ASC)", errors, true);
     }
 
     private void createStandard() throws AssertionError {
