@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +33,7 @@ import sqlancer.yugabyte.ysql.gen.YSQLAddColumnDefaultGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMaterializedViewIndexGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLMergeScanQueryGenerator;
+import sqlancer.yugabyte.ysql.gen.YSQLSetGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLTableGenerator;
 import sqlancer.yugabyte.ysql.oracle.YSQLScanGUCOracle;
 
@@ -213,6 +216,20 @@ public class TestYSQLRecentCoverage {
         YSQLScanGUCOracle.assertSameOrder(List.of("a", "b"), List.of("a", "b"), merged, sorted);
         assertThrows(AssertionError.class,
                 () -> YSQLScanGUCOracle.assertSameOrder(List.of("a", "b"), List.of("b", "a"), merged, sorted));
+    }
+
+    @Test
+    public void setChangesXClusterConsistencyLevel() {
+        YSQLGlobalState state = stateWithTables(List.of());
+        state.setDbmsSpecificOptions(new YSQLOptions());
+        Set<String> values = new HashSet<>();
+        for (int i = 0; i < 50000 && values.size() < 3; i++) {
+            String sql = YSQLSetGenerator.create(state).getQueryString();
+            if (sql.contains("yb_xcluster_consistency_level=")) {
+                values.add(sql.substring(sql.indexOf('=') + 1).replace(";", ""));
+            }
+        }
+        assertEquals(Set.of("tablet", "database", "DEFAULT"), values);
     }
 
     private static YSQLGlobalState stateWithTables(List<YSQLTable> tables) {

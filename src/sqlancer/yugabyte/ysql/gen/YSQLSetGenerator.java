@@ -252,6 +252,8 @@ public final class YSQLSetGenerator {
                 (r) -> Randomly.fromOptions("off", "on")),
         YB_WHITELIST_EXTRA_STATEMENTS_FOR_PL_SPECULATIVE_EXECUTION(
                 "yb_whitelist_extra_statements_for_pl_speculative_execution", (r) -> Randomly.fromOptions("off", "on")),
+        YB_XCLUSTER_CONSISTENCY_LEVEL("yb_xcluster_consistency_level",
+                (r) -> Randomly.fromOptions("tablet", "database")),
         // WAL/Durability
         WAL_COMPRESSION("wal_compression", (r) -> Randomly.fromOptions(1, 0)),
         COMMIT_DELAY("commit_delay", (r) -> r.getInteger(0, 10000)),
