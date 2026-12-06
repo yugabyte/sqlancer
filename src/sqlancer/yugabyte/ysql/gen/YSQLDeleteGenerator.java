@@ -35,7 +35,7 @@ public final class YSQLDeleteGenerator {
             sb.append(" RETURNING ");
             sb.append(
                     YSQLVisitor.asString(YSQLExpressionGenerator.generateExpression(globalState, table.getColumns())));
-            if (globalState.isPgCompatible() && Randomly.getBoolean()) {
+            if (globalState.supportsReturningOldNew() && Randomly.getBoolean()) {
                 sb.append(", old.*"); // PostgreSQL 18; new.* is all NULL for DELETE
             }
         }

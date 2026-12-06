@@ -19,6 +19,8 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
     public static final char IMMUTABLE = 'i';
     public static final char STABLE = 's';
     public static final char VOLATILE = 'v';
+    // PostgreSQL 18 added the old and new aliases in RETURNING.
+    public static final int RETURNING_OLD_NEW_VERSION_NUM = 180000;
     // store and allow filtering by function volatility classifications
     private final Map<String, Character> functionsAndTypes = new HashMap<>();
     private List<String> operators = Collections.emptyList();
@@ -33,6 +35,7 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
     // Whether the server is a build with assertions (debug_assertions = on); some known bugs only trip assertions.
     private boolean debugAssertions;
     private boolean listenNotifyEnabled;
+    private int serverVersionNum;
     private List<Character> allowedFunctionTypes = Arrays.asList(IMMUTABLE, STABLE, VOLATILE);
 
     @Override
@@ -46,6 +49,7 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
             this.vectorAvailable = checkVectorAvailable(getConnection());
             this.debugAssertions = checkDebugAssertions(getConnection());
             this.listenNotifyEnabled = checkListenNotifyEnabled(getConnection());
+            this.serverVersionNum = readServerVersionNum(getConnection());
         } catch (SQLException e) {
             throw new AssertionError(e);
         }
@@ -73,6 +77,22 @@ public class YSQLGlobalState extends SQLGlobalState<YSQLOptions, YSQLSchema> {
 
     public boolean isListenNotifyEnabled() {
         return listenNotifyEnabled;
+    }
+
+    private int readServerVersionNum(SQLConnection con) {
+        try (Statement s = con.createStatement(); ResultSet rs = s.executeQuery("SHOW server_version_num")) {
+            return rs.next() ? Integer.parseInt(rs.getString(1)) : 0;
+        } catch (SQLException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public boolean supportsReturningOldNew() {
+        return supportsReturningOldNew(isPgCompatible(), serverVersionNum);
+    }
+
+    static boolean supportsReturningOldNew(boolean pgCompatible, int serverVersionNum) {
+        return pgCompatible || serverVersionNum >= RETURNING_OLD_NEW_VERSION_NUM;
     }
 
     // Read-only probe of pg_available_extensions; swallows its own errors so connection setup is never broken by it.

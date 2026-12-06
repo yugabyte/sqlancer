@@ -1,9 +1,11 @@
 package sqlancer.yugabyte.ysql;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import sqlancer.IgnoreMeException;
 import sqlancer.MainOptions;
 import sqlancer.Randomly;
+import sqlancer.common.query.SQLQueryAdapter;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLColumn;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLDataType;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLTable;
@@ -18,8 +21,11 @@ import sqlancer.yugabyte.ysql.ast.YSQLConstant;
 import sqlancer.yugabyte.ysql.ast.YSQLFunctionWithUnknownResult;
 import sqlancer.yugabyte.ysql.ast.YSQLIsJson;
 import sqlancer.yugabyte.ysql.ast.YSQLJsonTableCount;
+import sqlancer.yugabyte.ysql.gen.YSQLDeleteGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
+import sqlancer.yugabyte.ysql.gen.YSQLInsertGenerator;
 import sqlancer.yugabyte.ysql.gen.YSQLTableGenerator;
+import sqlancer.yugabyte.ysql.gen.YSQLUpdateGenerator;
 
 public class TestYSQLPg18Syntax {
 
@@ -63,12 +69,42 @@ public class TestYSQLPg18Syntax {
         }
     }
 
+    @Test
+    public void returningOldNewFollowsServerVersion() {
+        assertFalse(YSQLGlobalState.supportsReturningOldNew(false, YSQLGlobalState.RETURNING_OLD_NEW_VERSION_NUM - 1));
+        assertTrue(YSQLGlobalState.supportsReturningOldNew(false, YSQLGlobalState.RETURNING_OLD_NEW_VERSION_NUM));
+        assertTrue(YSQLGlobalState.supportsReturningOldNew(true, 0));
+        for (boolean supported : List.of(true, false)) {
+            YSQLGlobalState state = state(false, supported);
+            assertEquals(supported, returnsOld(() -> YSQLDeleteGenerator.create(state)));
+            assertEquals(supported, returnsOld(() -> YSQLUpdateGenerator.create(state)));
+            assertEquals(supported, returnsOld(() -> YSQLInsertGenerator.insert(state)));
+        }
+    }
+
+    private static boolean returnsOld(Supplier<SQLQueryAdapter> generator) {
+        for (int i = 0; i < 300; i++) {
+            try {
+                if (generator.get().getQueryString().contains("old.*")) {
+                    return true;
+                }
+            } catch (IgnoreMeException e) {
+                continue;
+            }
+        }
+        return false;
+    }
+
     private static List<String> names(YSQLDataType type, boolean pgCompatible) {
         return YSQLFunctionWithUnknownResult.getSupportedFunctions(type, pgCompatible).stream()
                 .map(YSQLFunctionWithUnknownResult::getName).collect(Collectors.toList());
     }
 
     private static YSQLGlobalState state(boolean pgCompatible) {
+        return state(pgCompatible, pgCompatible);
+    }
+
+    private static YSQLGlobalState state(boolean pgCompatible, boolean returningOldNew) {
         YSQLColumn c0 = new YSQLColumn("c0", YSQLDataType.INT);
         YSQLTable table = new YSQLTable("t0", List.of(c0), List.of(), YSQLTable.TableType.STANDARD, List.of(), false,
                 true);
@@ -77,6 +113,11 @@ public class TestYSQLPg18Syntax {
             @Override
             public YSQLSchema getSchema() {
                 return new YSQLSchema(List.of(table), "pg18");
+            }
+
+            @Override
+            public boolean supportsReturningOldNew() {
+                return returningOldNew;
             }
         };
         state.setRandomly(new Randomly(0));
