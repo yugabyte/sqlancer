@@ -30,6 +30,7 @@ public class YCQLInsertGenerator extends AbstractInsertGenerator<YCQLColumn> {
 
         errors.add("Invalid Arguments");
         errors.add("Null Argument for Primary Key");
+        errors.add("Duplicate value disallowed by unique index");
 
         YCQLErrors.addExpressionErrors(errors);
     }

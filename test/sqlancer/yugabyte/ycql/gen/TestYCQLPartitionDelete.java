@@ -88,6 +88,26 @@ public class TestYCQLPartitionDelete {
                 q.getExpectedErrors().errorIsExpected("Execution Error. Internal error: illegal or unknown operator"));
     }
 
+    @Test
+    public void writesExpectUniqueIndexViolations() {
+        YCQLCompositeDataType intType = new YCQLCompositeDataType(YCQLDataType.INT, 4);
+        YCQLTable table = new YCQLTable("t0",
+                List.of(new YCQLColumn("c0", intType, true, true), new YCQLColumn("c1", intType, false, true)), false);
+        table.getColumns().forEach(c -> c.setTable(table));
+        YCQLGlobalState state = state(List.of(table));
+        String error = "Execution Error. Duplicate value disallowed by unique index i0";
+        assertTrue(YCQLInsertGenerator.getQuery(state).getExpectedErrors().errorIsExpected(error));
+        SQLQueryAdapter update = null;
+        for (int i = 0; i < 200 && update == null; i++) {
+            try {
+                update = YCQLUpdateGenerator.getQuery(state);
+            } catch (IgnoreMeException ignored) {
+                // The SET or WHERE expression may be rejected.
+            }
+        }
+        assertTrue(update.getExpectedErrors().errorIsExpected(error));
+    }
+
     private static SQLQueryAdapter indexQuery(YCQLGlobalState state) {
         try {
             return YCQLIndexGenerator.getQuery(state);

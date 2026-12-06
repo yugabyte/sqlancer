@@ -39,6 +39,7 @@ public final class YCQLUpdateGenerator extends AbstractUpdateGenerator<YCQLColum
         errors.add("Invalid SQL Statement");
         errors.add("Datatype Mismatch");
         errors.add("Null Argument for Primary Key");
+        errors.add("Duplicate value disallowed by unique index");
         errors.add("Missing Argument for Primary Key");
 
         YCQLErrors.addExpressionErrors(errors);
