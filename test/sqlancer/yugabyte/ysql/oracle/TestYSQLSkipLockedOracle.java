@@ -110,6 +110,45 @@ public class TestYSQLSkipLockedOracle {
     }
 
     @Test
+    public void joinPartnerReadNeedsPlainScratchTableAndSkipLocked() {
+        boolean saved = YugabyteBugs.bugSkipLockedLocksJoinPartnerOfSkippedRow;
+        try {
+            YugabyteBugs.bugSkipLockedLocksJoinPartnerOfSkippedRow = false;
+            assertEquals(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.PARENT, YSQLSkipLockedOracle.Policy.SKIP_LOCKED, false));
+            assertEquals(YSQLSkipLockedOracle.ReadShape.PLAIN,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.PARTITIONED, YSQLSkipLockedOracle.Policy.SKIP_LOCKED, true));
+            assertEquals(YSQLSkipLockedOracle.ReadShape.PLAIN,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.USER_TABLE, YSQLSkipLockedOracle.Policy.SKIP_LOCKED, false));
+            assertEquals(YSQLSkipLockedOracle.ReadShape.PLAIN,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.PARENT, YSQLSkipLockedOracle.Policy.NOWAIT, false));
+            YugabyteBugs.bugSkipLockedLocksJoinPartnerOfSkippedRow = true;
+            assertEquals(YSQLSkipLockedOracle.ReadShape.PLAIN,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.PARENT, YSQLSkipLockedOracle.Policy.SKIP_LOCKED, false));
+            assertEquals(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                    YSQLSkipLockedOracle.usableShape(YSQLSkipLockedOracle.ReadShape.JOIN_PARTNER,
+                            YSQLSkipLockedOracle.Target.PARENT, YSQLSkipLockedOracle.Policy.SKIP_LOCKED, true));
+        } finally {
+            YugabyteBugs.bugSkipLockedLocksJoinPartnerOfSkippedRow = saved;
+        }
+    }
+
+    // #39691: a partner of a skipped row that stays locked is missing from C's probe and must be reported.
+    @Test
+    public void freePartnersAreThoseOfSkippedRows() {
+        List<String> bRows = YSQLSkipLockedOracle.expectedSkipLocked(ALL, LOCKED, true, null);
+        List<String> free = YSQLSkipLockedOracle.expectedFreePartners(ALL, bRows);
+        assertEquals(Arrays.asList("b", "d"), free);
+        assertNull(YSQLSkipLockedOracle.compare(free, Arrays.asList("d", "b"), false));
+        assertNotNull(YSQLSkipLockedOracle.compare(free, Arrays.asList("d"), false));
+    }
+
+    @Test
     public void nowaitAvoidsEveryTableWithPartitions() {
         boolean saved = YugabyteBugs.bugNowaitOnPartitionedTableRetriesAsConflict;
         try {

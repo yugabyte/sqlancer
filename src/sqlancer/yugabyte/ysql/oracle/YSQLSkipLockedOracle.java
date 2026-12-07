@@ -55,6 +55,8 @@ import sqlancer.yugabyte.ysql.gen.YSQLExpressionGenerator;
  * rows on which A holds a conflicting strength (the first n of those, in order, under LIMIT). NOWAIT and the timed wait
  * must fail exactly when a row they must lock (all of Q, or the first n under LIMIT) is held with a conflicting
  * strength, and return that row list otherwise. None may block past the statement timeout or abort A.</li>
+ * <li>When B also locks a join partner of ysl.parent ({@code ... JOIN ysl.partner AS p ... OF p SKIP LOCKED}), session
+ * C must be able to lock the partner of every row B skipped and of none B returned.</li>
  * <li>For a SKIP LOCKED queue, session D then runs a queue read of its own while B still holds its rows: it must get
  * the first n rows that neither A nor B holds with a conflicting strength (two consumers never get the same row).</li>
  * <li>Session C runs {@code FOR UPDATE SKIP LOCKED} on every row A, B and D hold and must get none. After all sessions
@@ -92,7 +94,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
     private Boolean objectLocking;
     private Boolean readCommitted;
 
-    private enum Target {
+    enum Target {
         USER_TABLE, PARENT, PARTITIONED
     }
 
@@ -100,11 +102,11 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         SELECT_SUBSET, SELECT_PREDICATE, UPDATE_SAME_VALUE, DELETE, CTE, SUBQUERY, UPSERT, MERGE, FOREIGN_KEY, SAVEPOINT
     }
 
-    private enum ReadShape {
-        PLAIN, JOIN_OF, QUEUE_LIMIT
+    enum ReadShape {
+        PLAIN, JOIN_OF, JOIN_PARTNER, QUEUE_LIMIT
     }
 
-    private enum Policy {
+    enum Policy {
         SKIP_LOCKED(" SKIP LOCKED"), NOWAIT(" NOWAIT"), WAIT_TIMEOUT("");
 
         private final String sql;
@@ -232,6 +234,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
                 || nowaitHitsRepeatableReadHolder(pg, readCommittedEnabled()))) {
             plan.policy = Policy.SKIP_LOCKED;
         }
+        plan.shape = usableShape(plan.shape, target, plan.policy, pg);
 
         List<String> log = new ArrayList<>();
         try (Connection a = openSession(); Connection b = openSession(); Connection c = openSession()) {
@@ -255,6 +258,23 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
             }
             throw new AssertionError(e);
         }
+    }
+
+    // B joins ysl.parent to ysl.partner and locks both sides SKIP LOCKED; the partner of a skipped row must stay
+    // unlocked. A partitioned t is left out: PostgreSQL locks p before the partitions, so it locks those partners too.
+    static ReadShape usableShape(ReadShape shape, Target target, Policy policy, boolean pg) {
+        if (shape != ReadShape.JOIN_PARTNER) {
+            return shape;
+        }
+        boolean usable = target == Target.PARENT && policy == Policy.SKIP_LOCKED
+                && (pg || !YugabyteBugs.bugSkipLockedLocksJoinPartnerOfSkippedRow);
+        return usable ? shape : ReadShape.PLAIN;
+    }
+
+    // Partner rows C must be able to lock while B holds its rows: those of the rows B skipped.
+    static List<String> expectedFreePartners(List<String> allOrdered, List<String> bRows) {
+        Set<String> returned = new HashSet<>(bRows);
+        return allOrdered.stream().filter(r -> !returned.contains(r)).collect(Collectors.toList());
     }
 
     // NOWAIT and the timed wait are left out where YugabyteDB does not support them (see the class comment).
@@ -494,15 +514,21 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         if (policy == Policy.WAIT_TIMEOUT) {
             execute(b, "SET LOCAL lock_timeout = '" + LOCK_TIMEOUT_MS + "ms'", log, "B");
         }
-        String from = shape == ReadShape.JOIN_OF ? " FROM " + locks.from + " CROSS JOIN (VALUES (1)) AS yb_v(x)"
-                : " FROM " + locks.from;
+        String from = " FROM " + locks.from;
+        if (shape == ReadShape.JOIN_OF) {
+            from += " CROSS JOIN (VALUES (1)) AS yb_v(x)";
+        } else if (shape == ReadShape.JOIN_PARTNER) {
+            from += " JOIN ysl.partner AS p ON p.k = t.k";
+        }
         String where = " WHERE " + locks.predicate;
         List<String> allOrdered = query(b, "SELECT " + locks.id + from + where + " ORDER BY " + locks.id, log, "B");
-        String ofClause = shape == ReadShape.JOIN_OF || Randomly.getBooleanWithRatherLowProbability()
+        boolean partner = shape == ReadShape.JOIN_PARTNER;
+        String ofClause = shape == ReadShape.JOIN_OF || partner || Randomly.getBooleanWithRatherLowProbability()
                 ? " OF " + locks.alias : "";
         String lockedRead = "SELECT " + locks.id + from + where
                 + (limit == null ? "" : " ORDER BY " + locks.id + " LIMIT " + limit) + " FOR "
-                + strengthB.getTextRepresentation() + ofClause + policy.sql;
+                + strengthB.getTextRepresentation() + ofClause + policy.sql
+                + (partner ? " FOR " + ForClause.getRandom().getTextRepresentation() + " OF p SKIP LOCKED" : "");
         Set<String> conflicting = conflictingRows(locks.held, strengthB);
         String context = "\nA holds " + locks.held + (locks.preparedGid == null ? "" : " (prepared)") + ", B="
                 + strengthB + " " + policy + " " + shape + "\n" + String.join("\n", log) + "\n-- B: " + lockedRead
@@ -540,6 +566,9 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         }
         if (mismatch != null) {
             throw new AssertionError(policy + " " + mismatch + context);
+        }
+        if (partner) {
+            verifyFreePartners(c, allOrdered, bRows, context);
         }
         try (Connection d = policy == Policy.SKIP_LOCKED && limit != null ? openSession() : null) {
             List<String> others = new ArrayList<>(bRows);
@@ -640,6 +669,27 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
         return dRows;
     }
 
+    private static void verifyFreePartners(Connection c, List<String> allOrdered, List<String> bRows, String context) {
+        if (allOrdered.isEmpty()) {
+            return;
+        }
+        String sql = "SELECT k::text FROM ysl.partner WHERE k IN (" + String.join(", ", allOrdered)
+                + ") FOR UPDATE SKIP LOCKED";
+        List<String> got;
+        try (Statement s = c.createStatement()) {
+            s.execute("SET statement_timeout = " + STATEMENT_TIMEOUT_MS);
+            got = queryRaw(c, sql);
+        } catch (SQLException e) {
+            throw new AssertionError(
+                    "session C partner probe failed: " + e.getMessage() + context + "\n-- C: " + sql + ";", e);
+        }
+        String mismatch = compare(expectedFreePartners(allOrdered, bRows), got, false);
+        if (mismatch != null) {
+            throw new AssertionError("join partners of the rows B skipped (and only those) must be lockable: "
+                    + mismatch + context + "\n-- C: " + sql + ";");
+        }
+    }
+
     private List<YSQLTable> candidateTables() {
         List<YSQLTable> candidates = state.getSchema().getDatabaseTables().stream()
                 .filter(x -> !x.isView() && x.getTableType() == YSQLTable.TableType.STANDARD)
@@ -660,6 +710,7 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
             s.execute("CREATE SCHEMA IF NOT EXISTS ysl");
             s.execute("CREATE TABLE IF NOT EXISTS ysl.parent (k int PRIMARY KEY, v int)");
             s.execute("CREATE TABLE IF NOT EXISTS ysl.child (id int, p int REFERENCES ysl.parent (k))");
+            s.execute("CREATE TABLE IF NOT EXISTS ysl.partner (k int PRIMARY KEY, v int)");
             s.execute("CREATE TABLE IF NOT EXISTS ysl.part (k int PRIMARY KEY, v int) PARTITION BY RANGE (k)");
             s.execute(
                     "CREATE TABLE IF NOT EXISTS ysl.part_1 PARTITION OF ysl.part FOR VALUES FROM (MINVALUE) TO (100)");
@@ -667,6 +718,8 @@ public class YSQLSkipLockedOracle implements TestOracle<YSQLGlobalState> {
             s.execute(
                     "CREATE TABLE IF NOT EXISTS ysl.part_3 PARTITION OF ysl.part FOR VALUES FROM (200) TO (MAXVALUE)");
             s.execute("INSERT INTO ysl.parent SELECT g, g FROM generate_series(1, " + SCRATCH_ROWS
+                    + ") g ON CONFLICT DO NOTHING");
+            s.execute("INSERT INTO ysl.partner SELECT g, g FROM generate_series(1, " + SCRATCH_ROWS
                     + ") g ON CONFLICT DO NOTHING");
             s.execute("INSERT INTO ysl.part SELECT g, g FROM generate_series(1, " + SCRATCH_ROWS
                     + ") g ON CONFLICT DO NOTHING");

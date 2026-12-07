@@ -93,6 +93,12 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/34752
     public static boolean bugSkippedRowStaysLockedOnMultiTabletTable = true;
 
+    // YSQL: with SKIP LOCKED read-ahead, "FOR UPDATE OF t1 SKIP LOCKED FOR KEY SHARE OF t2 SKIP LOCKED" over a join
+    // kept a lock on the t2 partner of a skipped t1 row. Fixed on master by yugabyte-db f00f578610; set to true against
+    // older builds to leave out the join-partner read of YSQLSkipLockedOracle.
+    // https://github.com/yugabyte/yugabyte-db/issues/39691
+    public static boolean bugSkipLockedLocksJoinPartnerOfSkippedRow;
+
     // YSQL debug builds: "ALTER TABLE ONLY t DROP CONSTRAINT c" fails Assert(cmd->subtype != AT_DropConstraint) in
     // yb_cmds.c and crashes the backend. While this holds, ALTER TABLE does not combine ONLY with DROP CONSTRAINT on
     // servers with debug_assertions = on.
