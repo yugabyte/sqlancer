@@ -59,8 +59,12 @@ public final class YSQLPartitionGenerator {
         } else if (kind < 9) {
             String[] parent = YSQLCatalogNames.random(globalState, PARTITIONED).split("\\u0001", -1);
             String table = YSQLCatalogNames.newTableName(globalState);
-            sql = "CREATE TABLE " + table + " (LIKE " + parent[0] + " INCLUDING DEFAULTS INCLUDING CONSTRAINTS); "
-                    + "ALTER TABLE " + parent[0] + " ATTACH PARTITION " + table + " " + bound(parent);
+            // A dropped leading column shifts the partition's column numbers away from the root's (YB #36896).
+            boolean shifted = Randomly.getBoolean();
+            sql = "CREATE TABLE " + table + " (" + (shifted ? "yb_dropped int, " : "") + "LIKE " + parent[0]
+                    + " INCLUDING DEFAULTS INCLUDING CONSTRAINTS); "
+                    + (shifted ? "ALTER TABLE " + table + " DROP COLUMN yb_dropped; " : "") + "ALTER TABLE " + parent[0]
+                    + " ATTACH PARTITION " + table + " " + bound(parent);
         } else {
             String[] partition = YSQLCatalogNames.random(globalState, PARTITIONS).split("\\u0001", -1);
             sql = "ALTER TABLE " + partition[0] + " DETACH PARTITION " + partition[1]

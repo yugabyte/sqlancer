@@ -1,9 +1,12 @@
 package sqlancer.yugabyte.ysql.gen;
 
+import java.util.stream.Collectors;
+
 import sqlancer.IgnoreMeException;
 import sqlancer.Randomly;
 import sqlancer.common.query.ExpectedErrors;
 import sqlancer.common.query.SQLQueryAdapter;
+import sqlancer.common.schema.AbstractTableColumn;
 import sqlancer.yugabyte.ysql.YSQLErrors;
 import sqlancer.yugabyte.ysql.YSQLGlobalState;
 import sqlancer.yugabyte.ysql.YSQLSchema.YSQLTable;
@@ -83,6 +86,10 @@ public final class YSQLTriggerGenerator {
                 sb.append(" OR ");
             }
             sb.append("UPDATE");
+            if (Randomly.getBoolean()) {
+                sb.append(" OF ").append(table.getRandomNonEmptyColumnSubset().stream()
+                        .map(AbstractTableColumn::getName).collect(Collectors.joining(", ")));
+            }
             needOr = true;
         }
         if (Randomly.getBoolean()) {
