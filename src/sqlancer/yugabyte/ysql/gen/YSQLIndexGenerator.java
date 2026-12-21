@@ -66,7 +66,9 @@ public final class YSQLIndexGenerator {
                 if (i != 0) {
                     sb.append(", ");
                 }
-                if (Randomly.getBoolean()) {
+                if (Randomly.getBooleanWithRatherLowProbability()) {
+                    sb.append("(").append(wholeRowPredicate(randomTable)).append(")");
+                } else if (Randomly.getBoolean()) {
                     sb.append(randomTable.getRandomColumn().getName());
                 } else {
                     sb.append("(");
@@ -112,9 +114,13 @@ public final class YSQLIndexGenerator {
         }
         if (Randomly.getBoolean()) {
             sb.append(" WHERE ");
-            YSQLExpression expr = new YSQLExpressionGenerator(globalState).setColumns(randomTable.getColumns())
-                    .setGlobalState(globalState).generateExpression(YSQLDataType.BOOLEAN);
-            sb.append(YSQLVisitor.asString(expr));
+            if (Randomly.getBooleanWithRatherLowProbability()) {
+                sb.append(wholeRowPredicate(randomTable));
+            } else {
+                YSQLExpression expr = new YSQLExpressionGenerator(globalState).setColumns(randomTable.getColumns())
+                        .setGlobalState(globalState).generateExpression(YSQLDataType.BOOLEAN);
+                sb.append(YSQLVisitor.asString(expr));
+            }
         }
         errors.add("already contains data"); // CONCURRENT INDEX failed
         errors.add("You might need to add explicit type casts");
@@ -148,6 +154,14 @@ public final class YSQLIndexGenerator {
         YSQLErrors.addTransactionErrors(errors);
         YSQLErrors.addSubqueryErrors(errors);
         return new SQLQueryAdapter(sb.toString(), errors);
+    }
+
+    // The index build scan has to fetch every column for a whole-row reference (YB #35808).
+    private static String wholeRowPredicate(YSQLTable table) {
+        String row = table.getName();
+        String column = table.getRandomColumn().getName();
+        return Randomly.fromOptions(row + " IS NOT NULL", row + " IS NULL", "NOT (" + row + " IS NULL)",
+                row + " IS DISTINCT FROM NULL", "(" + row + ")." + column + " IS NOT NULL");
     }
 
     private static String getNewIndexName(YSQLTable randomTable) {
