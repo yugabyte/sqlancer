@@ -87,6 +87,14 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             // Shrink the DocDB fetch batch so multi-roundtrip paging is exercised; row count must be unaffected.
             { "yb_fetch_row_limit=1" }, //
             { "yb_fetch_row_limit=0", "yb_fetch_size_limit=1024" }, //
+            // Parallel workers page with their own limits (YB #33106).
+            { "max_parallel_workers_per_gather=2", "parallel_setup_cost=0", "parallel_tuple_cost=0",
+                    "min_parallel_table_scan_size=0", "yb_parallel_range_rows=1",
+                    "yb_enable_parallel_scan_hash_sharded=on", "yb_parallel_fetch_row_limit=1" }, //
+            { "max_parallel_workers_per_gather=2", "parallel_setup_cost=0", "parallel_tuple_cost=0",
+                    "min_parallel_table_scan_size=0", "yb_parallel_range_rows=1",
+                    "yb_enable_parallel_scan_range_sharded=on", "yb_parallel_fetch_row_limit=0",
+                    "yb_parallel_fetch_size_limit=1" }, //
             // Cost-model / statistics toggles change plan choice only.
             { "yb_enable_base_scans_cost_model=on" }, //
             { "yb_enable_optimizer_statistics=on" }, //
