@@ -50,6 +50,7 @@ public final class YSQLPartitionGenerator {
         errors.add("cannot run inside a transaction block"); // DETACH CONCURRENTLY
         errors.add("modulus");
         errors.add("remainder");
+        errors.add("cannot convert whole-row table reference"); // a parent index with a whole-row reference
         String sql;
         int kind = (int) Randomly.getNotCachedInteger(0, 10);
         if (kind < 7) {
