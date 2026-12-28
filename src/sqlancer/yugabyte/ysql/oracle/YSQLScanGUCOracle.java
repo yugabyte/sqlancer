@@ -52,6 +52,7 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
      * and the stock PostgreSQL toggle). All defaults below are result-preserving plan-only knobs.
      */
     static final String SKIP_BINDING_SCAN_KEYS = "yb_test_skip_binding_scan_keys=on";
+    static final String HASH_COLUMN_LISTS_OFF = "yb_push_hash_column_lists_to_docdb=off";
 
     private static final String[][] GUC_FLIPS = { //
             { "yb_enable_bitmapscan=true", "enable_bitmapscan=true" }, //
@@ -95,6 +96,8 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
                     "min_parallel_table_scan_size=0", "yb_parallel_range_rows=1",
                     "yb_enable_parallel_scan_range_sharded=on", "yb_parallel_fetch_row_limit=0",
                     "yb_parallel_fetch_size_limit=1" }, //
+            // Hash column IN lists are sent to DocDB as column lists (YB #31618, #41701).
+            { HASH_COLUMN_LISTS_OFF }, //
             // Cost-model / statistics toggles change plan choice only.
             { "yb_enable_base_scans_cost_model=on" }, //
             { "yb_enable_optimizer_statistics=on" }, //
@@ -192,6 +195,16 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             + " WHERE i.indisunique AND i.indnatts = 1 AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indisvalid"
             + " AND c.relkind IN ('r', 'p') AND c.relnamespace = 'public'::regnamespace";
 
+    // An index led by an integer HASH column: relation, hash column, and the next ASC/DESC key column if any.
+    private static final String HASH_RANGE_KEYS = "SELECT c.relname || chr(1) || h.attname || chr(1)"
+            + " || coalesce(r.attname, h.attname) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid"
+            + " JOIN pg_attribute h ON h.attrelid = i.indrelid AND h.attnum = i.indkey[0]"
+            + " LEFT JOIN pg_attribute r ON r.attrelid = i.indrelid AND r.attnum = i.indkey[1]"
+            + " AND i.indnkeyatts >= 2 AND i.indoption[1] & 4 = 0"
+            + " WHERE i.indoption[0] & 4 <> 0 AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indisvalid"
+            + " AND h.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)"
+            + " AND c.relkind IN ('r', 'm') AND c.relnamespace = 'public'::regnamespace";
+
     static final int OWN_WRITES_ROWS = 1000;
     private static final int OWN_WRITES_TIMEOUT_MS = 20000;
 
@@ -283,13 +296,18 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
         if (state.isPgCompatible() && Randomly.getBoolean()) {
             queryString = pgShapedQuery(targetTables.getTables());
         }
+        boolean hashInList = !state.isPgCompatible() && Randomly.getBooleanWithRatherLowProbability();
+        if (hashInList) {
+            queryString = hashInListQuery();
+        }
 
         capturePlan(queryString, "default");
         YSQLResultSizeGuard.skipIfTooLarge(queryString, errors, state);
         List<String> defaultResult = ComparatorHelper.getResultSetAllColumnsAsString(queryString, errors, state);
 
-        String[] flip = Randomly.fromList(
-                flipsForQuery(flipsFor(GUC_FLIPS, PG_GUC_FLIPS, state.isPgCompatible()), queryString, bucketTables));
+        String[] flip = hashInList && Randomly.getBoolean() ? new String[] { HASH_COLUMN_LISTS_OFF }
+                : Randomly.fromList(flipsForQuery(flipsFor(GUC_FLIPS, PG_GUC_FLIPS, state.isPgCompatible()),
+                        queryString, bucketTables));
         List<String> flippedResult;
         try {
             applyGuc(flip, true);
@@ -372,6 +390,24 @@ public class YSQLScanGUCOracle implements TestOracle<YSQLGlobalState> {
             return select + " FROM " + outer.getName() + " l JOIN " + inner.getName() + " r ON " + equality;
         }
         return select + " FROM " + outer.getName() + " l, " + inner.getName() + " r WHERE " + equality;
+    }
+
+    // DISTINCT over the hash and a range column of an index with an IN list on the hash column (YB #41701), plain or as
+    // the inner side of a join on the hash column.
+    private String hashInListQuery() {
+        String[] key = YSQLCatalogNames.random(state, HASH_RANGE_KEYS).split("\\u0001", 3);
+        String table = key[0];
+        String h = key[1];
+        String r = key[2];
+        String existing = YSQLCatalogNames.random(state, "SELECT coalesce(string_agg(v::text, ', '), '0') FROM"
+                + " (SELECT DISTINCT " + h + " AS v FROM " + table + " WHERE " + h + " IS NOT NULL LIMIT 5) s");
+        String list = existing + ", " + Randomly.getNotCachedInteger(-5, 10);
+        String distinct = Randomly.getBoolean() ? "DISTINCT " : "";
+        if (Randomly.getBooleanWithRatherLowProbability()) {
+            return "SELECT " + distinct + "t." + h + ", t." + r + " FROM (VALUES (" + list.replace(", ", "), (")
+                    + ")) v(k) JOIN " + table + " t ON t." + h + " = v.k";
+        }
+        return "SELECT " + distinct + h + ", " + r + " FROM " + table + " WHERE " + h + " IN (" + list + ")";
     }
 
     private void checkMergeScanCollationOrder(YSQLTable table) throws SQLException {

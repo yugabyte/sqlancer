@@ -141,6 +141,11 @@ public final class YugabyteBugs {
     // https://github.com/yugabyte/yugabyte-db/issues/36402
     public static boolean bugDistinctJoinPathkeyNotFound = true;
 
+    // YSQL: DISTINCT on hash and range index columns with a hash-column IN list fails with "Wrong number of columns in
+    // scan target" on builds from yugabyte-db 6bd64a90890 up to the fix 21381243079.
+    // https://github.com/yugabyte/yugabyte-db/issues/41701
+    public static boolean bugDistinctHashColumnListScanTarget;
+
     // YSQL: a comparison on an ICU-collated text column with an explicit C-like collation (e.g. v > 'M' COLLATE "C")
     // is pushed to DocDB as a Storage Filter of an index scan and drops matching rows. While this holds, the
     // expression generator writes explicit COLLATE clauses only with ICU collations.

@@ -231,6 +231,8 @@ public final class YSQLSetGenerator {
         YB_FETCH_ROW_LIMIT("yb_fetch_row_limit", (r) -> Randomly.fromOptions(0, 1, 5, 100, 1024)),
         YB_PARALLEL_FETCH_ROW_LIMIT("yb_parallel_fetch_row_limit", (r) -> Randomly.fromOptions(0, 1, 5, 1024)),
         YB_PARALLEL_FETCH_SIZE_LIMIT("yb_parallel_fetch_size_limit", (r) -> Randomly.fromOptions(0, 1, 1024, 1048576)),
+        YB_PUSH_HASH_COLUMN_LISTS_TO_DOCDB("yb_push_hash_column_lists_to_docdb",
+                (r) -> Randomly.fromOptions("on", "off")),
         YB_USE_HASH_SPLITTING_BY_DEFAULT("yb_use_hash_splitting_by_default",
                 (r) -> Randomly.fromOptions("false", "true")),
         YSQL_SESSION_MAX_BATCH_SIZE("ysql_session_max_batch_size", (r) -> Randomly.getNotCachedInteger(1, 10000)),

@@ -33,6 +33,9 @@ public final class YSQLErrors {
         if (YugabyteBugs.bugDistinctJoinPathkeyNotFound) {
             errors.add("could not find pathkey item to sort");
         }
+        if (YugabyteBugs.bugDistinctHashColumnListScanTarget) {
+            errors.add("Wrong number of columns in scan target");
+        }
         if (YugabyteBugs.bugPlannerVariableNotFoundInSubplan) {
             errors.add("variable not found in subplan target list");
         }
